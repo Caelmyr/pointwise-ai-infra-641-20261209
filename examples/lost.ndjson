@@ -1,0 +1,5 @@
+{"op":"open","generation":1,"modulus":8,"cursor":0}
+{"op":"block","generation":1,"number":1,"residue":0,"low":0,"high":16,"values":[20]}
+{"op":"block","generation":1,"number":2,"residue":0,"low":24,"high":24,"values":[40,50]}
+{"op":"finish","generation":1,"end":32}
+{"op":"read","generation":1,"begin":0,"end":32}

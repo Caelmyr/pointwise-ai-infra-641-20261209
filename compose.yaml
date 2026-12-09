@@ -1,0 +1,5 @@
+services:
+  cursor-journal:
+    build: .
+    stdin_open: true
+    network_mode: none

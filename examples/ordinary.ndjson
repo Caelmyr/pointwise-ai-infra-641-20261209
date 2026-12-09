@@ -1,0 +1,6 @@
+{"op":"open","generation":1,"modulus":16,"cursor":10}
+{"op":"block","generation":1,"number":1,"residue":10,"low":10,"high":10,"values":[-12,4]}
+{"op":"mark","generation":1}
+{"op":"block","generation":1,"number":2,"residue":12,"low":12,"high":12,"values":[6]}
+{"op":"finish","generation":1,"end":13}
+{"op":"read","generation":1,"begin":10,"end":13}

@@ -1,0 +1,8 @@
+{"op":"open","generation":1,"modulus":4,"cursor":0}
+{"op":"block","generation":1,"number":1,"residue":0,"low":0,"high":4,"values":[1,2]}
+{"op":"block","generation":1,"number":2,"residue":0,"low":8,"high":8,"values":[27]}
+{"op":"mark","generation":1}
+{"op":"anchor","generation":1,"number":1,"position":4}
+{"op":"mark","generation":1}
+{"op":"finish","generation":1,"end":9}
+{"op":"read","generation":1,"begin":0,"end":9}
