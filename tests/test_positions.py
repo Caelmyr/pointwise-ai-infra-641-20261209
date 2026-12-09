@@ -77,3 +77,24 @@ class TestPositions(unittest.TestCase):
         result = track.positions(6)
         self.assertEqual((result[0].first, result[0].last), (4, 4))
         self.assertEqual(track.statistics()["values"], 2)
+
+    def test_positions_stay_uncertain_until_evidence_supports_a_unique_start(self):
+        track = Tracker(4, 0)
+        track.add(Block(1, 0, 0, 4, (1, 2)))
+        track.add(Block(2, 0, 8, 8, (27,)))
+        positions = track.positions()
+        self.assertEqual((positions[0].first, positions[0].last), (0, 4))
+        self.assertFalse(positions[0].certain)
+        self.assertTrue(positions[1].certain)
+        track.anchor(1, 4)
+        positions = track.positions()
+        self.assertEqual([position.first for position in positions], [4, 8])
+        self.assertTrue(all(position.certain for position in positions))
+
+    def test_later_pinned_block_makes_earlier_block_certain_without_anchor(self):
+        track = Tracker(4, 0)
+        track.add(Block(1, 0, 0, 4, (1, 2)))
+        track.add(Block(2, 0, 4, 4, (9,)))
+        positions = track.positions()
+        self.assertEqual([position.first for position in positions], [0, 4])
+        self.assertTrue(all(position.certain for position in positions))

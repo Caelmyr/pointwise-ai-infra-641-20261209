@@ -69,6 +69,35 @@ class TestArchive(unittest.TestCase):
         self.assertEqual(publisher.materialize(second)["entries"], [sample(2, 9, 10, (-20,))])
         self.assertEqual(publisher.archive.summary()["samples"], 3)
 
+    def test_publisher_holds_uncertain_block_and_fills_gaps_once_located(self):
+        publisher = Publisher(0)
+        block = Captured(1, Domain(0, 4, 4), (1, 2))
+        pinned = Captured(2, Domain(8, 8, 4), (27,))
+        waiting = [Position(block, 0, 4), Position(pinned, 8, 8)]
+        self.assertEqual(publisher.materialize(waiting),
+                         {"entries": [], "cursor": 0, "abandoned": []})
+        located = [Position(block, 4, 4), Position(pinned, 8, 8)]
+        receipt = publisher.materialize(located)
+        self.assertEqual(receipt["entries"], [gap(0, 4), sample(1, 4, 6, (1, 2)),
+                                              gap(6, 8), sample(2, 8, 9, (27,))])
+        self.assertEqual(receipt["cursor"], 9)
+        self.assertEqual(receipt["abandoned"], [])
+
+    def test_publisher_abandons_unlocated_blocks_only_at_the_fence(self):
+        publisher = Publisher(0)
+        lost = Captured(1, Domain(0, 16, 8), (20,))
+        kept = Captured(2, Domain(24, 24, 8), (40, 50))
+        evidence = [Position(lost, 0, 16), Position(kept, 24, 24)]
+        self.assertEqual(publisher.materialize(evidence)["entries"], [])
+        receipt = publisher.materialize(evidence, 32)
+        self.assertEqual(receipt["entries"], [gap(0, 24), sample(2, 24, 26, (40, 50)), gap(26, 32)])
+        self.assertEqual(receipt["abandoned"], [1])
+        self.assertFalse(publisher.permits_anchor(1))
+        self.assertTrue(publisher.permits_anchor(2))
+        self.assertEqual(publisher.archive.summary()["gap_values"], 30)
+        repeated = publisher.materialize(evidence, 32)
+        self.assertEqual((repeated["entries"], repeated["abandoned"]), ([], []))
+
     # TRAP-60
     def test_monitor_failure_is_atomic_and_does_not_publish_later_partial_samples(self):
         console = Console()

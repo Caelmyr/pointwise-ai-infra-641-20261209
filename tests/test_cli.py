@@ -95,3 +95,100 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(records[1]["archive"]["cursor"], 42)
         self.assertEqual(records[-1]["trace"], records[1]["trace"])
         self.assertTrue(records[-1]["finished"])
+
+    def test_wrap_example_publishes_readings_only_at_supported_positions(self):
+        wire = run("capture", "examples/wrap.ndjson")
+        receipts = decode(wire)
+        marks = [row for row in receipts if row["event"] == "mark"]
+        self.assertEqual((marks[0]["entries"], marks[0]["cursor"]), ([], 0))
+        expected = [{"kind": "gap", "begin": 0, "end": 4},
+                    {"kind": "samples", "begin": 4, "end": 6, "block": 1, "values": [1, 2]},
+                    {"kind": "gap", "begin": 6, "end": 8},
+                    {"kind": "samples", "begin": 8, "end": 9, "block": 2, "values": [27]}]
+        self.assertEqual(marks[1]["entries"], expected)
+        self.assertEqual(receipts[-2]["event"], "finished")
+        self.assertEqual(receipts[-1]["entries"], expected)
+        display = list(map(json.loads, run("monitor", data=run("run", data=wire)).splitlines()))
+        self.assertNotIn("monitor_error", [row["event"] for row in display])
+        self.assertEqual(display[-1]["event"], "monitor_finished")
+        self.assertEqual((display[-1]["samples"], display[-1]["missing"]), (3, 6))
+
+    def test_lost_example_close_covers_the_fence_and_counts_missing(self):
+        wire = run("capture", "examples/lost.ndjson")
+        receipts = decode(wire)
+        finished = receipts[3]
+        self.assertEqual(finished["event"], "finished")
+        self.assertEqual((finished["cursor"], finished["end"]), (32, 32))
+        self.assertEqual(finished["abandoned"], [1])
+        self.assertEqual([entry["kind"] for entry in finished["entries"]], ["gap", "samples", "gap"])
+        self.assertEqual(receipts[-1]["entries"], finished["entries"])
+        display = list(map(json.loads, run("monitor", data=run("run", data=wire)).splitlines()))
+        self.assertEqual(display[-1]["event"], "monitor_finished")
+        self.assertEqual((display[-1]["cursor"], display[-1]["missing"]), (32, 30))
+
+    def test_many_generations_keep_readings_missing_counts_and_reopen_reads(self):
+        import random
+        rng = random.Random(641)
+        records = []
+        expected = {}
+        for generation in range(1, 257):
+            modulus = 1 << rng.randrange(1, 9)
+            cursor = rng.randrange(0, 1 << 32)
+            records.append({"op": "open", "generation": generation, "modulus": modulus, "cursor": cursor})
+            position = cursor + rng.randrange(0, 2) * modulus
+            located = {}
+            count = rng.randrange(1, 5)
+            pending_anchor = None
+            for number in range(1, count + 1):
+                values = [rng.randrange(-(1 << 31), 1 << 31) for _ in range(rng.randrange(1, 4))]
+                if rng.random() < 0.4:
+                    low, high = position, position + modulus
+                    real = position + rng.randrange(0, 2) * modulus
+                    records.append({"op": "block", "generation": generation, "number": number,
+                                    "residue": real % modulus, "low": low, "high": high, "values": values})
+                    if rng.random() < 0.5:
+                        pending_anchor = (number, real)
+                        located[number] = (real, values)
+                else:
+                    records.append({"op": "block", "generation": generation, "number": number,
+                                    "residue": position % modulus, "low": position,
+                                    "high": position, "values": values})
+                    located[number] = (position, values)
+                    real = position
+                position = real + len(values) + rng.randrange(1, 3) * modulus
+                records.append({"op": "mark", "generation": generation})
+                if pending_anchor is not None:
+                    records.append({"op": "anchor", "generation": generation,
+                                    "number": pending_anchor[0], "position": pending_anchor[1]})
+                    pending_anchor = None
+            end = position
+            records.append({"op": "finish", "generation": generation, "end": end})
+            records.append({"op": "read", "generation": generation, "begin": cursor, "end": end})
+            expected[generation] = (end, located)
+        replies = decode(commands(*records))
+        finished = 0
+        for row in replies:
+            if row["event"] == "error":
+                raise AssertionError(row)
+            if row["event"] == "finished":
+                finished += 1
+                self.assertEqual(row["cursor"], row["end"])
+            if row["event"] == "read":
+                end, located = expected[row["generation"]]
+                actual = {}
+                missing = 0
+                covered = row["begin"]
+                for entry in row["entries"]:
+                    self.assertEqual(entry["begin"], covered)
+                    covered = entry["end"]
+                    if entry["kind"] == "gap":
+                        missing += entry["end"] - entry["begin"]
+                    else:
+                        for index, value in enumerate(entry["values"]):
+                            actual[entry["begin"] + index] = value
+                self.assertEqual(covered, end)
+                wanted = {place + i: value for place, values in located.values()
+                          for i, value in enumerate(values)}
+                self.assertEqual(actual, wanted)
+                self.assertEqual(missing, end - row["begin"] - len(wanted))
+        self.assertEqual(finished, 256)
